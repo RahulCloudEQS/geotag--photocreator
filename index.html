@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPS Map Camera - Geo Tag Your Photos</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #1a1a2e;
+      color: #e0e0e0;
+      min-height: 100vh;
+    }
+
+    .header {
+      background: linear-gradient(135deg, #16213e, #0f3460);
+      padding: 20px 40px;
+      text-align: center;
+      border-bottom: 2px solid #e94560;
+    }
+
+    .header h1 { font-size: 28px; color: #fff; letter-spacing: 1px; }
+    .header p { color: #aaa; margin-top: 5px; font-size: 14px; }
+
+    .container {
+      max-width: 1200px;
+      margin: 30px auto;
+      padding: 0 20px;
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 30px;
+    }
+
+    .panel {
+      background: #16213e;
+      border-radius: 12px;
+      padding: 24px;
+      border: 1px solid #0f3460;
+    }
+
+    .panel h2 {
+      font-size: 18px;
+      color: #e94560;
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #0f3460;
+    }
+
+    .upload-zone {
+      border: 2px dashed #0f3460;
+      border-radius: 10px;
+      padding: 40px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.3s;
+      margin-bottom: 20px;
+    }
+
+    .upload-zone:hover, .upload-zone.dragover {
+      border-color: #e94560;
+      background: rgba(233, 69, 96, 0.05);
+    }
+
+    .upload-zone svg { width: 48px; height: 48px; fill: #555; margin-bottom: 10px; }
+    .upload-zone p { color: #888; font-size: 14px; }
+    .upload-zone .browse { color: #e94560; text-decoration: underline; }
+
+    .form-group { margin-bottom: 14px; }
+
+    .form-group label {
+      display: block; font-size: 12px; color: #aaa; margin-bottom: 4px;
+      text-transform: uppercase; letter-spacing: 0.5px;
+    }
+
+    .form-group input, .form-group select {
+      width: 100%; padding: 10px 12px; background: #1a1a2e;
+      border: 1px solid #0f3460; border-radius: 6px; color: #e0e0e0;
+      font-size: 14px; outline: none; transition: border-color 0.3s;
+    }
+
+    .form-group input:focus, .form-group select:focus { border-color: #e94560; }
+
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .search-row { display: flex; gap: 8px; }
+    .search-row input { flex: 1; }
+
+    .btn {
+      padding: 10px 18px; border: none; border-radius: 6px; cursor: pointer;
+      font-size: 14px; font-weight: 600; transition: all 0.3s;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+
+    .btn-primary { background: #e94560; color: #fff; }
+    .btn-primary:hover { background: #c73850; }
+    .btn-secondary { background: #0f3460; color: #fff; }
+    .btn-secondary:hover { background: #1a4a8a; }
+    .btn-success { background: #27ae60; color: #fff; }
+    .btn-success:hover { background: #1e8a4d; }
+
+    .btn-gps {
+      background: #2980b9; color: #fff; width: 100%;
+      margin-bottom: 14px; justify-content: center;
+    }
+    .btn-gps:hover { background: #2471a3; }
+
+    .actions { display: flex; gap: 10px; margin-top: 20px; }
+    .actions .btn { flex: 1; justify-content: center; }
+
+    .preview-area {
+      display: flex; align-items: center; justify-content: center;
+      min-height: 500px; position: relative;
+    }
+
+    .preview-area.empty { border: 2px dashed #0f3460; border-radius: 12px; }
+
+    .preview-area.empty::after {
+      content: 'Upload an image to preview'; color: #555; font-size: 16px;
+    }
+
+    #previewCanvas {
+      max-width: 100%; max-height: 80vh; border-radius: 8px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+
+    .map-preview {
+      width: 100%; height: 150px; border-radius: 6px;
+      margin-bottom: 14px; overflow: hidden; border: 1px solid #0f3460;
+    }
+
+    #miniMap { width: 100%; height: 100%; }
+    .hidden { display: none; }
+
+    .spinner {
+      display: inline-block; width: 14px; height: 14px;
+      border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff;
+      border-radius: 50%; animation: spin 0.6s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h1>GPS Map Camera</h1>
+  <p>Add geo location tags to your photos</p>
+</div>
+
+<div class="container">
+  <div class="left-panels">
+    <div class="panel" style="margin-bottom: 20px;">
+      <h2>Upload Image</h2>
+      <div class="upload-zone" id="uploadZone">
+        <svg viewBox="0 0 24 24"><path d="M19.35 10.04A7.49 7.49 0 0012 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 000 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+        <p>Drag & drop your image here</p>
+        <p>or <span class="browse">browse files</span></p>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" class="hidden">
+    </div>
+
+    <div class="panel" style="margin-bottom: 20px;">
+      <h2>Location Details</h2>
+
+      <button class="btn btn-gps" id="btnGPS">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 11H1v2h2.06A8.994 8.994 0 0011 20.94V23h2v-2.06A8.994 8.994 0 0020.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg>
+        Use My Current Location
+      </button>
+
+      <div class="form-group">
+        <label>Search Location</label>
+        <div class="search-row">
+          <input type="text" id="searchInput" placeholder="Search city, address, place...">
+          <button class="btn btn-secondary" id="btnSearch">Search</button>
+        </div>
+      </div>
+
+      <div class="map-preview">
+        <div id="miniMap"></div>
+      </div>
+
+      <div class="form-group">
+        <label>Location Name</label>
+        <input type="text" id="locationName" placeholder="e.g. Bhopal, Madhya Pradesh, India">
+      </div>
+
+      <div class="form-group">
+        <label>Address</label>
+        <input type="text" id="address" placeholder="Full address">
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Latitude</label>
+          <input type="text" id="latitude" placeholder="e.g. 23.18464">
+        </div>
+        <div class="form-group">
+          <label>Longitude</label>
+          <input type="text" id="longitude" placeholder="e.g. 77.327822">
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Date</label>
+          <input type="date" id="dateInput">
+        </div>
+        <div class="form-group">
+          <label>Time</label>
+          <input type="time" id="timeInput" step="1">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Timezone</label>
+        <select id="timezone">
+          <option value="+05:30">GMT +05:30 (India)</option>
+          <option value="+00:00">GMT +00:00 (UTC)</option>
+          <option value="-05:00">GMT -05:00 (EST)</option>
+          <option value="-06:00">GMT -06:00 (CST)</option>
+          <option value="-07:00">GMT -07:00 (MST)</option>
+          <option value="-08:00">GMT -08:00 (PST)</option>
+          <option value="+01:00">GMT +01:00 (CET)</option>
+          <option value="+02:00">GMT +02:00 (EET)</option>
+          <option value="+03:00">GMT +03:00 (MSK)</option>
+          <option value="+04:00">GMT +04:00 (GST)</option>
+          <option value="+05:00">GMT +05:00 (PKT)</option>
+          <option value="+06:00">GMT +06:00 (BST)</option>
+          <option value="+07:00">GMT +07:00 (ICT)</option>
+          <option value="+08:00">GMT +08:00 (CST)</option>
+          <option value="+09:00">GMT +09:00 (JST)</option>
+          <option value="+09:30">GMT +09:30 (ACST)</option>
+          <option value="+10:00">GMT +10:00 (AEST)</option>
+          <option value="+12:00">GMT +12:00 (NZST)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="actions">
+        <button class="btn btn-primary" id="btnApply">Apply Tag</button>
+        <button class="btn btn-success" id="btnDownload" disabled>Download</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Preview</h2>
+    <div class="preview-area empty" id="previewArea">
+      <canvas id="previewCanvas" class="hidden"></canvas>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function() {
+  const fileInput = document.getElementById('fileInput');
+  const uploadZone = document.getElementById('uploadZone');
+  const searchInput = document.getElementById('searchInput');
+  const btnSearch = document.getElementById('btnSearch');
+  const btnGPS = document.getElementById('btnGPS');
+  const btnApply = document.getElementById('btnApply');
+  const btnDownload = document.getElementById('btnDownload');
+  const canvas = document.getElementById('previewCanvas');
+  const ctx = canvas.getContext('2d');
+  const previewArea = document.getElementById('previewArea');
+
+  let uploadedImage = null;
+  let miniMap = null;
+  let mapMarker = null;
+
+  miniMap = L.map('miniMap', { zoomControl: false, attributionControl: false }).setView([23.18, 77.33], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(miniMap);
+
+  const now = new Date();
+  document.getElementById('dateInput').value = now.toISOString().split('T')[0];
+  document.getElementById('timeInput').value = now.toTimeString().slice(0, 8);
+
+  // File upload
+  uploadZone.addEventListener('click', () => fileInput.click());
+  uploadZone.addEventListener('dragover', (e) => { e.preventDefault(); uploadZone.classList.add('dragover'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('dragover'));
+  uploadZone.addEventListener('drop', (e) => {
+    e.preventDefault(); uploadZone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', () => { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+  function handleFile(file) {
+    if (!file.type.startsWith('image/')) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        uploadedImage = img;
+        uploadZone.innerHTML = `<p style="color:#27ae60;">Image loaded: ${file.name}</p><p style="color:#888;font-size:12px;">${img.width} x ${img.height} px</p>`;
+        showPreview();
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function showPreview() {
+    if (!uploadedImage) return;
+    canvas.classList.remove('hidden');
+    previewArea.classList.remove('empty');
+    canvas.width = uploadedImage.width;
+    canvas.height = uploadedImage.height;
+    ctx.drawImage(uploadedImage, 0, 0);
+    canvas.style.display = 'block';
+  }
+
+  // GPS
+  btnGPS.addEventListener('click', () => {
+    if (!navigator.geolocation) return alert('Geolocation not supported.');
+    btnGPS.innerHTML = '<span class="spinner"></span> Detecting...';
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        document.getElementById('latitude').value = pos.coords.latitude.toFixed(6);
+        document.getElementById('longitude').value = pos.coords.longitude.toFixed(6);
+        updateMap(pos.coords.latitude, pos.coords.longitude);
+        reverseGeocode(pos.coords.latitude, pos.coords.longitude);
+        resetGPSBtn();
+      },
+      (err) => { alert('Could not get location: ' + err.message); resetGPSBtn(); },
+      { enableHighAccuracy: true }
+    );
+  });
+
+  function resetGPSBtn() {
+    btnGPS.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3A8.994 8.994 0 0013 3.06V1h-2v2.06A8.994 8.994 0 003.06 11H1v2h2.06A8.994 8.994 0 0011 20.94V23h2v-2.06A8.994 8.994 0 0020.94 13H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z"/></svg> Use My Current Location';
+  }
+
+  // Search
+  btnSearch.addEventListener('click', searchLocation);
+  searchInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') searchLocation(); });
+
+  async function searchLocation() {
+    const q = searchInput.value.trim();
+    if (!q) return;
+    btnSearch.textContent = '...';
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=1&addressdetails=1`);
+      const data = await res.json();
+      if (!data.length) { alert('Location not found.'); return; }
+      const place = data[0];
+      const lat = parseFloat(place.lat), lng = parseFloat(place.lon);
+      document.getElementById('latitude').value = lat.toFixed(6);
+      document.getElementById('longitude').value = lng.toFixed(6);
+      updateMap(lat, lng);
+      parseAddress(place);
+    } catch (err) { alert('Search failed: ' + err.message); }
+    finally { btnSearch.textContent = 'Search'; }
+  }
+
+  async function reverseGeocode(lat, lng) {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&addressdetails=1`);
+      parseAddress(await res.json());
+    } catch (e) { console.error(e); }
+  }
+
+  function parseAddress(place) {
+    const addr = place.address || {};
+    const parts = [];
+    if (addr.city || addr.town || addr.village) parts.push(addr.city || addr.town || addr.village);
+    if (addr.state) parts.push(addr.state);
+    if (addr.country) parts.push(addr.country);
+    document.getElementById('locationName').value = parts.join(', ') || place.display_name.split(',').slice(0, 3).join(',');
+    document.getElementById('address').value = place.display_name || '';
+  }
+
+  function updateMap(lat, lng) {
+    miniMap.setView([lat, lng], 14);
+    if (mapMarker) miniMap.removeLayer(mapMarker);
+    mapMarker = L.marker([lat, lng]).addTo(miniMap);
+    setTimeout(() => miniMap.invalidateSize(), 100);
+  }
+
+  // Capture map tile
+  function captureMapImage(lat, lng) {
+    return new Promise((resolve) => {
+      const c = document.createElement('canvas');
+      c.width = 300; c.height = 300;
+      const mc = c.getContext('2d');
+      const z = 15, n = Math.pow(2, z);
+      const xtile = Math.floor((lng + 180) / 360 * n);
+      const ytile = Math.floor((1 - Math.log(Math.tan(lat * Math.PI / 180) + 1 / Math.cos(lat * Math.PI / 180)) / Math.PI) / 2 * n);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        mc.drawImage(img, 0, 0, 256, 256, 0, 0, 300, 300);
+        // Red marker pin
+        mc.fillStyle = '#e74c3c';
+        mc.beginPath(); mc.arc(150, 130, 14, 0, Math.PI * 2); mc.fill();
+        mc.fillStyle = '#c0392b';
+        mc.beginPath(); mc.moveTo(136, 136); mc.lineTo(150, 165); mc.lineTo(164, 136); mc.fill();
+        mc.fillStyle = '#fff';
+        mc.beginPath(); mc.arc(150, 130, 5, 0, Math.PI * 2); mc.fill();
+        resolve(c);
+      };
+      img.onerror = () => {
+        mc.fillStyle = '#e8e8e8'; mc.fillRect(0, 0, 300, 300);
+        mc.fillStyle = '#999'; mc.font = '14px sans-serif'; mc.textAlign = 'center';
+        mc.fillText('Map', 150, 150);
+        resolve(c);
+      };
+      img.src = `https://tile.openstreetmap.org/${z}/${xtile}/${ytile}.png`;
+    });
+  }
+
+  // =========================================
+  // APPLY TAG — exact replica of reference
+  // =========================================
+  btnApply.addEventListener('click', async () => {
+    if (!uploadedImage) return alert('Please upload an image first.');
+
+    const locationName = document.getElementById('locationName').value || 'Unknown Location';
+    const address = document.getElementById('address').value || '';
+    const lat = document.getElementById('latitude').value || '0.000000';
+    const lng = document.getElementById('longitude').value || '0.000000';
+    const dateVal = document.getElementById('dateInput').value;
+    const timeVal = document.getElementById('timeInput').value;
+    const tz = document.getElementById('timezone').value;
+
+    const dateObj = new Date(dateVal + 'T' + timeVal);
+    const day = String(dateObj.getDate()).padStart(2, '0');
+    const month = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const year = String(dateObj.getFullYear()).slice(2);
+    let hours = dateObj.getHours();
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    hours = hours % 12 || 12;
+    const formattedDate = `${day}/${month}/${year} ${String(hours).padStart(2, '0')}:${String(dateObj.getMinutes()).padStart(2, '0')} ${ampm} GMT ${tz}`;
+
+    btnApply.innerHTML = '<span class="spinner"></span> Generating...';
+
+    canvas.width = uploadedImage.width;
+    canvas.height = uploadedImage.height;
+    ctx.drawImage(uploadedImage, 0, 0);
+
+    const W = uploadedImage.width;
+    const H = uploadedImage.height;
+
+    // --- FULL WIDTH overlay, pinned to bottom ---
+    // Reference proportions: overlay height ~ 18-20% of image height
+    const overlayH = Math.max(H * 0.19, 120);
+    const overlayW = W; // full width
+    const ox = 0;
+    const oy = H - overlayH;
+
+    const pad = W * 0.015;         // inner padding
+    const mapSize = overlayH - pad * 2; // square map thumbnail
+
+    // --- "GPS Map Camera" top-right tab (exact match to reference) ---
+    const tabFontSize = overlayH * 0.085;
+    ctx.font = `${tabFontSize}px 'Segoe UI', sans-serif`;
+    const gpsText = 'GPS Map Camera';
+    const textMetrics = ctx.measureText(gpsText);
+    const iconS = tabFontSize * 1.4;  // icon block size
+    const tabPadX = pad * 1.2;
+    const tabPadY = pad * 0.5;
+    const tabW = tabPadX + iconS + tabPadX * 0.6 + textMetrics.width + tabPadX;
+    const tabH = iconS + tabPadY * 2;
+    const tabX = W - tabW;
+    const tabY = oy - tabH;
+
+    // Tab background — rounded top corners, flat bottom merges into overlay
+    ctx.fillStyle = 'rgba(55, 55, 55, 0.82)';
+    roundRect(ctx, tabX, tabY, tabW, tabH, [8, 8, 0, 0]);
+    ctx.fill();
+
+    // --- GPS crosshair icon (circle with 4 lines) ---
+    const iconCX = tabX + tabPadX + iconS * 0.28;
+    const iconCY = tabY + tabH / 2;
+    const cr = iconS * 0.22;
+    const lineLen = iconS * 0.16;
+    ctx.strokeStyle = '#cccccc';
+    ctx.lineWidth = Math.max(1.5, iconS * 0.05);
+    // outer circle
+    ctx.beginPath(); ctx.arc(iconCX, iconCY, cr, 0, Math.PI * 2); ctx.stroke();
+    // inner dot
+    ctx.fillStyle = '#cccccc';
+    ctx.beginPath(); ctx.arc(iconCX, iconCY, cr * 0.25, 0, Math.PI * 2); ctx.fill();
+    // crosshair lines (top, bottom, left, right)
+    ctx.beginPath();
+    ctx.moveTo(iconCX, iconCY - cr - lineLen); ctx.lineTo(iconCX, iconCY - cr + 1);
+    ctx.moveTo(iconCX, iconCY + cr - 1); ctx.lineTo(iconCX, iconCY + cr + lineLen);
+    ctx.moveTo(iconCX - cr - lineLen, iconCY); ctx.lineTo(iconCX - cr + 1, iconCY);
+    ctx.moveTo(iconCX + cr - 1, iconCY); ctx.lineTo(iconCX + cr + lineLen, iconCY);
+    ctx.stroke();
+
+    // --- Camera icon ---
+    const camIconX = iconCX + iconS * 0.32;
+    const camIconCY = tabY + tabH / 2;
+    const cw = iconS * 0.38, ch = cw * 0.68;
+    const camBodyY = camIconCY - ch * 0.35;
+    // camera body
+    ctx.strokeStyle = '#cccccc';
+    ctx.lineWidth = Math.max(1.2, iconS * 0.04);
+    roundRect(ctx, camIconX, camBodyY, cw, ch * 0.78, 2);
+    ctx.stroke();
+    // viewfinder bump on top
+    ctx.beginPath();
+    ctx.moveTo(camIconX + cw * 0.28, camBodyY);
+    ctx.lineTo(camIconX + cw * 0.35, camBodyY - ch * 0.28);
+    ctx.lineTo(camIconX + cw * 0.65, camBodyY - ch * 0.28);
+    ctx.lineTo(camIconX + cw * 0.72, camBodyY);
+    ctx.stroke();
+    // lens circle
+    ctx.beginPath();
+    ctx.arc(camIconX + cw * 0.5, camBodyY + ch * 0.4, ch * 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // --- "GPS Map Camera" text ---
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${tabFontSize}px 'Segoe UI', sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(gpsText, W - tabPadX, tabY + tabH / 2);
+    ctx.textBaseline = 'alphabetic';
+
+    // --- Main overlay background ---
+    ctx.fillStyle = 'rgba(50, 50, 50, 0.82)';
+    ctx.fillRect(ox, oy, overlayW, overlayH);
+
+    // --- Map thumbnail (left side) ---
+    const mapX = ox + pad;
+    const mapY = oy + pad;
+    try {
+      const latNum = parseFloat(lat) || 0;
+      const lngNum = parseFloat(lng) || 0;
+      const mapImg = await captureMapImage(latNum, lngNum);
+      ctx.save();
+      roundRect(ctx, mapX, mapY, mapSize, mapSize, 6);
+      ctx.clip();
+      ctx.drawImage(mapImg, mapX, mapY, mapSize, mapSize);
+      ctx.restore();
+      // subtle border around map
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = 1;
+      roundRect(ctx, mapX, mapY, mapSize, mapSize, 6);
+      ctx.stroke();
+    } catch (e) { console.error(e); }
+
+    // --- Vertical divider line ---
+    const divX = mapX + mapSize + pad;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.20)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(divX, oy + pad * 0.5);
+    ctx.lineTo(divX, oy + overlayH - pad * 0.5);
+    ctx.stroke();
+
+    // --- Text area (right of divider) ---
+    const textX = divX + pad;
+    const maxTextW = W - textX - pad;
+
+    // Font sizes proportional to overlay height
+    const titleSize = overlayH * 0.135;
+    const addrSize = overlayH * 0.095;
+    const coordSize = overlayH * 0.1;
+    const dateSize = overlayH * 0.09;
+    const lineGap = overlayH * 0.025;
+
+    let ty = oy + pad + titleSize * 0.3;
+
+    // Location name — bold, white
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `bold ${titleSize}px 'Segoe UI', sans-serif`;
+    ctx.textAlign = 'left';
+    ty += titleSize;
+    ctx.fillText(truncateText(ctx, locationName, maxTextW), textX, ty);
+    ty += lineGap;
+
+    // Address — smaller, light gray, up to 2 lines
+    ctx.fillStyle = '#cccccc';
+    ctx.font = `${addrSize}px 'Segoe UI', sans-serif`;
+    const addrLines = wrapText(ctx, address, maxTextW, 2);
+    addrLines.forEach(line => {
+      ty += addrSize * 1.2;
+      ctx.fillText(line, textX, ty);
+    });
+    ty += lineGap * 1.5;
+
+    // Lat
+    ctx.fillStyle = '#ffffff';
+    ctx.font = `${coordSize}px 'Segoe UI', sans-serif`;
+    ty += coordSize;
+    ctx.fillText(`Lat ${lat}°`, textX, ty);
+
+    // Long
+    ty += coordSize * 1.3;
+    ctx.fillText(`Long ${lng}°`, textX, ty);
+    ty += lineGap * 1.5;
+
+    // Date/time
+    ctx.fillStyle = '#cccccc';
+    ctx.font = `${dateSize}px 'Segoe UI', sans-serif`;
+    ty += dateSize;
+    ctx.fillText(formattedDate, textX, ty);
+
+    btnApply.innerHTML = 'Apply Tag';
+    btnDownload.disabled = false;
+  });
+
+  // Helpers
+  function roundRect(ctx, x, y, w, h, r) {
+    if (typeof r === 'number') r = [r, r, r, r];
+    ctx.beginPath();
+    ctx.moveTo(x + r[0], y);
+    ctx.lineTo(x + w - r[1], y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r[1]);
+    ctx.lineTo(x + w, y + h - r[2]);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r[2], y + h);
+    ctx.lineTo(x + r[3], y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r[3]);
+    ctx.lineTo(x, y + r[0]);
+    ctx.quadraticCurveTo(x, y, x + r[0], y);
+    ctx.closePath();
+  }
+
+  function truncateText(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    let t = text;
+    while (ctx.measureText(t + '...').width > maxW && t.length > 0) t = t.slice(0, -1);
+    return t + '...';
+  }
+
+  function wrapText(ctx, text, maxW, maxLines) {
+    if (!text) return [];
+    const words = text.split(' ');
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const test = line ? line + ' ' + word : word;
+      if (ctx.measureText(test).width > maxW) {
+        if (line) lines.push(line);
+        line = word;
+        if (lines.length >= maxLines) break;
+      } else {
+        line = test;
+      }
+    }
+    if (line && lines.length < maxLines) lines.push(line);
+    if (lines.length >= maxLines && words.length > lines.join(' ').split(' ').length) {
+      lines[lines.length - 1] = truncateText(ctx, lines[lines.length - 1], maxW);
+    }
+    return lines;
+  }
+
+  // Download
+  btnDownload.addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.download = 'geotagged_photo.jpg';
+    link.href = canvas.toDataURL('image/jpeg', 0.95);
+    link.click();
+  });
+
+})();
+</script>
+</body>
+</html>
